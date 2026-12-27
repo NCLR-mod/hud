@@ -368,8 +368,8 @@ pub fn draw(host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>) {
         } else {
             SPENT
         };
-        let cell_x = anchor[0] + index as f32 * CELL;
-        let icon_x = cell_x + (CELL - ICON) * 0.5;
+        let cell_x = (anchor[0] + index as f32 * CELL).floor();
+        let icon_x = cell_x + ((CELL - ICON) * 0.5).floor();
         // The real stack, so an enchanted piece keeps its glint in the row.
         event.batch.item_stack(&stack, [icon_x, icon_y], ICON);
         // Vanilla-style durability bar: dark backing with the filled part in
@@ -384,9 +384,15 @@ pub fn draw(host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>) {
         }
         // 设置：0 = 百分比，1 = 剩余耐久数字。
         let use_number = host.setting_choice("durabilitystyle").unwrap_or(0) != 0;
-        let label = if use_number { left.to_string() } else { format!("{percent}%") };
-        // 用 3×5 像素小字体绘制，比原版 8px 字小一半，避免相邻护甲文字遮挡。
-        draw_tiny_text(event.batch, &label, cell_x, text_y + 2.0, colour, CELL);
+        let mut label = if use_number { left.to_string() } else { format!("{percent}%") };
+        // 0.7.3：文字改用游戏自带字体（和背包里物品数量同一套字、带阴影），
+        // 不再自绘 3×5 小字。一格放不下（只有 100% 会这样）就去掉百分号。
+        if event.batch.text_width(&label) > CELL - 2.0 && label.ends_with('%') {
+            label = percent.to_string();
+        }
+        let label_w = event.batch.text_width(&label);
+        let label_x = (cell_x + (CELL - label_w) * 0.5).floor();
+        event.batch.text(&label, [label_x, text_y.floor()], colour, true);
         drawn = true;
     }
     if drawn {
@@ -401,41 +407,7 @@ pub fn draw(host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>) {
     }
 }
 
-/// 3×5 像素迷你数字字体：只用 fill 画，稳定无缺字，宽 4px/字符。
-fn draw_tiny_text(batch: &mut dyn mod_api::DrawContext, text: &str, cell_x: f32, y: f32, colour: u32, cell: f32) {
-    let glyphs: &[[u8; 5]] = &[
-        [0b111,0b101,0b101,0b101,0b111], // 0
-        [0b010,0b110,0b010,0b010,0b111], // 1
-        [0b111,0b001,0b111,0b100,0b111], // 2
-        [0b111,0b001,0b111,0b001,0b111], // 3
-        [0b101,0b101,0b111,0b001,0b001], // 4
-        [0b111,0b100,0b111,0b001,0b111], // 5
-        [0b111,0b100,0b111,0b101,0b111], // 6
-        [0b111,0b001,0b010,0b010,0b010], // 7
-        [0b111,0b101,0b111,0b101,0b111], // 8
-        [0b111,0b101,0b111,0b001,0b111], // 9
-    ];
-    let percent = [0b101u8,0b001,0b010,0b100,0b101];
-    let chars: Vec<&[u8;5]> = text.chars().filter_map(|c| match c {
-        '0'..='9' => glyphs.get((c as u8 - b'0') as usize),
-        '%' => Some(&percent),
-        _ => None,
-    }).collect();
-    let total_w = chars.len() as f32 * 4.0 - 1.0;
-    let x0 = cell_x + ((cell - total_w) * 0.5).max(0.0);
-    for (i, g) in chars.iter().enumerate() {
-        let gx = x0 + i as f32 * 4.0;
-        for (row, bits) in g.iter().enumerate() {
-            for col in 0..3u8 {
-                if bits & (1 << (2 - col)) != 0 {
-                    // 阴影 + 主色
-                    batch.fill([gx + col as f32 + 1.0, y + row as f32 + 1.0, 1.0, 1.0], 0xAA00_0000);
-                    batch.fill([gx + col as f32, y + row as f32, 1.0, 1.0], colour);
-                }
-            }
-        }
-    }
-}
+/// 3×5 像素迷你数字字体：已经不用了（0.7.3 起改用游戏自带字体），保留说明以免误加回来。
 
 fn draw_drag_edge(event: &mut GuiRenderPostEvent<'_>, anchor: [f32; 2]) {
     let x = anchor[0] - 2.0;

@@ -407,8 +407,9 @@ fn draw_hover_panel(
     if y + h > gui[1] - 4.0 {
         y = mouse[1] - h - 10.0;
     }
-    x = x.clamp(4.0, (gui[0] - w - 4.0).max(4.0));
-    y = y.clamp(4.0, (gui[1] - h - 4.0).max(4.0));
+    // 对齐到整像素：和原版工具提示一样，半像素偏移会让字形发虚。
+    x = x.clamp(4.0, (gui[0] - w - 4.0).max(4.0)).floor();
+    y = y.clamp(4.0, (gui[1] - h - 4.0).max(4.0)).floor();
     let frame = [x, y, w, h];
     draw.gui_nine_slice("gui/sprites/tooltip/background", frame, 0xFFFF_FFFF);
     draw.gui_nine_slice("gui/sprites/tooltip/frame", frame, 0xFFFF_FFFF);
@@ -1289,14 +1290,12 @@ pub fn draw(host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>) {
     let mut armor: Option<f32> = None;
     let mut items: Vec<ItemStack> = Vec::new();
     let mut loose: Vec<String> = Vec::new();
-    // 作物进度 0..1：服务端给的 `P age max`，画成面板下的一条细条。
+    // 作物进度 0..1：服务端给的 `P age max`。0.7.3 去掉进度条后暂时只解析不画。
     let mut progress: Option<f32> = None;
-    let mut block_pos: Option<[i32; 3]> = None;
     // 参考 Jade 的 core 插件：准星到目标的距离，底部单独一行。
     let mut distance: Option<f32> = None;
     match &target {
         CrosshairTarget::Block { pos, state, .. } => {
-            block_pos = Some([pos.x, pos.y, pos.z]);
             let block = state.block();
             let id = block.id(host);
             let item = host.block_item(block);
@@ -1560,21 +1559,6 @@ pub fn draw(host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>) {
         + icon_w;
     let source_h = if source.is_some() { LINE_H } else { 0.0 };
     let distance_h = if distance_text.is_some() { LINE_H } else { 0.0 };
-    let mine_progress: Option<f32> = match block_pos {
-        Some(pos) => {
-            let m = lock(&MINING);
-            match *m {
-                Some((mp, val, at)) if mp == pos && now.saturating_sub(at) < 1500 => Some(val),
-                _ => None,
-            }
-        }
-        None => None,
-    };
-    // 0.7.2：挖掘进度条。Jade 的 BreakingProgressProvider 挖方块时在面板底部画一条
-    // 进度；没在挖就把作物成长阶段、熔炉烧炼进度（服务端 `P age max` 那行）画在同一个
-    // 位置，一条条子两用。
-    let bar_value: Option<f32> = mine_progress.or(progress).map(|value| value.clamp(0.0, 1.0));
-    let bar_h = if bar_value.is_some() { 8.0 } else { 0.0 };
     let mut height = lines.len().max(1) as f32 * LINE_H + source_h + distance_h;
     if armor_icons > 0 {
         height += 10.0;
@@ -1583,9 +1567,11 @@ pub fn draw(host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>) {
         height += 10.0;
     }
     height += grid_height;
-    height += bar_h;
+    // 0.7.3：进度条已去掉（用户要求）。服务端 `P age max` 仍在发，解析结果先留着备用。
+    let _ = progress;
 
-    let x = ((gui[0] - (body + MARGIN * 2.0)) * 0.5).max(0.0) + MARGIN;
+    // 面板固定在顶部居中；取整像素，字形才和原版工具提示一样清楚。
+    let x = (((gui[0] - (body + MARGIN * 2.0)) * 0.5).max(0.0) + MARGIN).floor();
     let y = 6.0 + MARGIN;
     let frame = [x - MARGIN, y - MARGIN, body + MARGIN * 2.0, height + MARGIN * 2.0];
     event
@@ -1663,16 +1649,4 @@ pub fn draw(host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>) {
             event.batch.text(&label, [lx, gy + 10.0], 0xFFFF_FFFF, true);
         }
     }
-    cursor += grid_height;
-    // 进度条：底槽 + 填充，宽度跟面板内容一样宽。挖掘时就是这块方块被挖掉的比例，
-    // 平时是作物成长 / 熔炉烧炼的进度。
-    if let Some(value) = bar_value {
-        let bar_y = cursor + 3.0;
-        let bar_w = body.max(40.0);
-        event.batch.fill([x, bar_y, bar_w, 4.0], 0x9900_0000);
-        let filled = (bar_w * value).max(1.0);
-        event.batch.fill([x, bar_y, filled, 4.0], 0xFF7E_D96B);
-        cursor += 8.0;
-    }
-    let _ = cursor;
 }
