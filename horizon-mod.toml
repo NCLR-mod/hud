@@ -1,0 +1,13 @@
+id = "hud"
+name = "NCLR 高亮信息"
+version = "0.6.10"
+description = "NCLR 高亮信息（HUD）0.6.10：移除工具推荐旁的红叉/绿勾标记；保留护甲材质亮色与鞘翅显示、折叠血条、护甲耐久小字体设置及 Jade 风格信息。"
+authors = ["NCLR mods"]
+api = "0.2"
+side = "client"
+capabilities = ["registries"]
+wasm_memory_mib = 128
+
+[wasm]
+sha512 = "05da1ad576887b6e34aed82b6250be5924c16b451b81ddbbc004c134bff57d257c1d2582d6022f258e3a1158af4801c984505dc9bd9bd24fa56179b65bebbea0"
+toolchain = "1.99.1 58cf8f9c35b355199727627d07ae34a4e2846d67"
