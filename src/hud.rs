@@ -1058,6 +1058,13 @@ fn source_name(id: &str) -> String {
     }
 }
 
+/// 方块名字的语言键：注册名 `minecraft:tall_seagrass` → `block.minecraft.tall_seagrass`。
+/// 原版键中间用点，早期这里拼成了冒号，所以取不到名字、只剩 id。
+fn block_name_key(id: &str) -> String {
+    let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", id));
+    format!("block.{namespace}.{path}")
+}
+
 /// A number as a line shows it: 0.6 keeps its decimal, 20 loses it.
 fn number_text(value: f32) -> String {
     if (value.fract()).abs() < 0.05 {
@@ -1298,12 +1305,17 @@ pub fn draw(host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>) {
         CrosshairTarget::Block { pos, state, .. } => {
             let block = state.block();
             let id = block.id(host);
-            let item = host.block_item(block);
+            // 0.7.4：`block_item` 对没有物品的方块（高海草、火焰、甘蔗顶端、
+            // 耕坏的土之类）答的是空气，拿空气的名字就成了「空气」——海草被认成
+            // 空气就是这么来的。这类方块一律当没有物品，名字走方块语言键。
+            let item = host
+                .block_item(block)
+                .filter(|item| item.id(host).as_str() != "minecraft:air");
             icon = item;
             let name = item
                 .map(|item| host.hover_name(&ItemStack::of(item)))
                 .filter(|name| !name.is_empty())
-                .or_else(|| host.translate(&format!("block.{id}")))
+                .or_else(|| host.translate(&block_name_key(&id)))
                 .unwrap_or_else(|| id.clone());
             lines.push((name, 0xFFFF_FFFF));
             // The tool as its own icon beside a short label; a block no tool
