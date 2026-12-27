@@ -111,11 +111,18 @@ pub fn handle_stat(text: String, _context: &mut dyn IPayloadContext) -> Result<(
 /// The server's receiving side: queue the player asking, answered on the
 /// server tick where the world is safe to read.
 pub fn handle_ask(_ask: String, context: &mut dyn IPayloadContext) -> Result<(), String> {
-    let player = context
-        .player()
-        .map_err(|_| "mobbar: no sending player".to_owned())?;
+    // 0.6.11：玩家上下文暂不可用时跳过这一问，不能返回 Err 让引擎断开连接。
+    let Ok(player) = context.player() else {
+        return Ok(());
+    };
     let mut queue = lock(&QUEUE);
-    if !queue.iter().any(|queued| queued.uuid() == player.uuid()) {
+    if let Some(existing) = queue
+        .iter_mut()
+        .find(|queued| queued.uuid() == player.uuid())
+    {
+        // 死亡/换维度后实体 id 会变，刷新成最新的发送者。
+        *existing = player;
+    } else {
         queue.push(player);
     }
     Ok(())
@@ -126,6 +133,11 @@ pub fn handle_ask(_ask: String, context: &mut dyn IPayloadContext) -> Result<(),
 /// into a number. A mob the client cannot resolve any more is dropped.
 pub fn pump(host: &mut dyn ClientHost) {
     let now = host.millis();
+    let Some(player) = host.local_player() else {
+        lock(&WATCHED).clear();
+        return;
+    };
+    // 0.6.11：确认本机玩家已进入世界后再问服务端，菜单/加载阶段不再发请求。
     if now.saturating_sub(LAST_ASK.load(Ordering::Relaxed)) >= ASK_MS {
         if let Some(token) = lock(&ASK_TOKEN).clone() {
             if token.send(host, &String::new()).is_ok() {
@@ -133,10 +145,6 @@ pub fn pump(host: &mut dyn ClientHost) {
             }
         }
     }
-    let Some(player) = host.local_player() else {
-        lock(&WATCHED).clear();
-        return;
-    };
     let me = player.entity();
     let previous = lock(&WATCHED);
     let table = lock(&STATS);

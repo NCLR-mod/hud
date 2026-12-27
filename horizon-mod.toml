@@ -1,7 +1,7 @@
 id = "hud"
 name = "NCLR 高亮信息"
-version = "0.6.10"
-description = "NCLR 高亮信息（HUD）0.6.10：移除工具推荐旁的红叉/绿勾标记；保留护甲材质亮色与鞘翅显示、折叠血条、护甲耐久小字体设置及 Jade 风格信息。"
+version = "0.6.11"
+description = "NCLR 高亮信息（HUD）0.6.11：修复服务端请求在玩家上下文暂不可用时返回错误导致被踢出（a mod's payload handler failed (hud)）；未进入世界时不再发送请求并按玩家去重请求队列；保留原有全部显示功能。"
 authors = ["NCLR mods"]
 api = "0.2"
 side = "client"

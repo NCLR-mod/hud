@@ -455,6 +455,12 @@ fn target_key(target: &CrosshairTarget) -> String {
 /// Each client tick: ask after the server-only facts when the target under
 /// the crosshair changes, and twice a second while it stays.
 pub fn pump(host: &mut dyn ClientHost) {
+    // 0.6.11：只在本机玩家已经进入世界后发请求。client_tick_post 在菜单、
+    // 加载和切世界时也会跑，这时没有可对应的服务端玩家；发过去只会被拒。
+    if host.local_player().is_none() {
+        *lock(&LAST_KEY) = None;
+        return;
+    }
     let token = lock(&ASK_TOKEN).clone();
     let Some(token) = token else { return };
     let now = host.millis();
@@ -558,10 +564,22 @@ pub fn hand_count(host: &dyn ClientHost, item: ItemKey) -> Option<u32> {
 /// The server's receiving side: queue the question. The answer is built on
 /// the server tick, where world hosts are safe to read.
 pub fn handle_ask(ask: String, context: &mut dyn IPayloadContext) -> Result<(), String> {
-    let player = context
-        .player()
-        .map_err(|_| "hud: no sending player".to_owned())?;
-    lock(&QUEUE).push((player, ask));
+    // 0.6.11：加载、切世界或断开边缘可能短暂拿不到发送者；只丢弃这一问。
+    // handler 返回 Err 会被引擎当成致命错误，直接断开玩家并弹
+    // `a mod's payload handler failed (hud)`。
+    let Ok(player) = context.player() else {
+        return Ok(());
+    };
+    let mut queue = lock(&QUEUE);
+    // 同一玩家只保留最新一问，服务端卡顿时队列也不会越积越多。
+    if let Some(existing) = queue
+        .iter_mut()
+        .find(|(queued, _)| queued.uuid() == player.uuid())
+    {
+        *existing = (player, ask);
+    } else {
+        queue.push((player, ask));
+    }
     Ok(())
 }
 
