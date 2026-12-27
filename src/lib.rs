@@ -16,6 +16,7 @@ mod effects;
 mod enchant_notice;
 mod healthbar;
 mod hud;
+mod inspect;
 mod mobbar;
 
 use mod_api::{
@@ -68,14 +69,30 @@ impl Hooks for Overlay {
             SettingSpec::toggle("mobdetails", "生物详细信息", true).tooltip("参考 Jade：显示幼年成长倒计时、繁殖冷却/恋爱模式、鸡下蛋、主人、马匹速度/跳跃高度/羊驼强度、村民职业等级、转化倒计时、TNT 引爆倒计时、物品展示框内容。"),
         );
         let _ = r.register_setting(
-            SettingSpec::toggle("blockdetails", "方块详细信息", true).tooltip("参考 Jade：显示酿造进度、蜂巢内蜜蜂数量、刷怪笼生物、唱片机唱片等补充信息。"),
+            SettingSpec::toggle("blockdetails", "方块详细信息", true).tooltip("参考 Jade：显示熔炉烧炼进度与剩余燃料、酿造进度、蜂巢内蜜蜂数量、刷怪笼生物、唱片机唱片、附魔台附魔之力，以及红石强度、中继器延迟、比较器模式、音符盒音高等方块状态信息。"),
         );
         let _ = r.register_setting(
             SettingSpec::toggle("mobeffects", "生物药水效果", true).tooltip(
                 "准星指着生物时，顶部信息栏在名字下面列出它身上的药水效果：名字、等级和剩余时间，增益绿、负面红。客户端读不到别的生物的效果，只有服务端这台装了本包才列得出来。",
             ),
         );
-        // 0.5.21：切换到附魔物品时，用原版物品浮窗列出这件物品的附魔。
+        // 0.7.0（参考 Jade）：准星目标的距离，底部单独一行，单位米。
+        let _ = r.register_setting(
+            SettingSpec::toggle("distance", "显示距离", true).tooltip(
+                "参考 Jade：在面板底部列出准星目标到眼睛的直线距离，方块量到方块中心、生物量到身位中心，单位格（米）。",
+            ),
+        );
+        // 0.7.0（参考 Jade 的调试插件）：方块状态与注册名称，默认关。
+        let _ = r.register_setting(
+            SettingSpec::toggle("blockstates", "显示方块状态", false).tooltip(
+                "参考 Jade 的「方块状态」：在面板里列出方块状态的规范串，例如 minecraft:oak_log[axis=y]。默认关，排查方块或模组数据时再打开。",
+            ),
+        );
+        let _ = r.register_setting(
+            SettingSpec::toggle("registryname", "显示注册名称", false).tooltip(
+                "参考 Jade 的「注册名称」：在面板里列出注册 id，例如 minecraft:oak_log、equivalent:transmutation_table。默认关。",
+            ),
+        );        // 0.5.21：切换到附魔物品时，用原版物品浮窗列出这件物品的附魔。
         let _ = r.register_setting(
             SettingSpec::toggle("enchantnotice", "附魔切换提示", true).tooltip(
                 "快捷栏切换到附魔物品时，在快捷栏上方用原版物品浮窗列出来它的附魔和等级（灰色，诅咒为红色，单级附魔不写等级），停留 2 秒。",

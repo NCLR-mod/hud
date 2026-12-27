@@ -1,7 +1,7 @@
 id = "hud"
 name = "NCLR 高亮信息"
-version = "0.6.11"
-description = "NCLR 高亮信息（HUD）0.6.11：修复服务端请求在玩家上下文暂不可用时返回错误导致被踢出（a mod's payload handler failed (hud)）；未进入世界时不再发送请求并按玩家去重请求队列；保留原有全部显示功能。"
+version = "0.7.0"
+description = "NCLR 高亮信息（HUD）0.7.0：准星面板按 Jade 补齐方块与生物信息。新增距离行；新增方块状态信息（红石强度、中继器延迟、比较器模式、红石灯/拉杆/按钮开关、活塞推出、音符盒音高与乐器、蜂箱蜂蜜、堆肥堆肥度、炼药锅液面、营火点燃、重生锚充能、漏斗锁定、日光探测器模式、唱片机唱片、蜡烛数量）；熔炉显示剩余燃料秒数；附魔台显示附魔之力（书架数，最多 15）；新增默认关闭的「方块状态」「注册名称」两项调试信息；来源一行按命名空间显示中文模组名（等价交换、无尽贪婪、贝爷生存等）。此前功能不变：护甲材质亮色与鞘翅显示、折叠血条、护甲耐久小字体、Jade 风格信息栏。"
 authors = ["NCLR mods"]
 api = "0.2"
 side = "client"
@@ -9,5 +9,5 @@ capabilities = ["registries"]
 wasm_memory_mib = 128
 
 [wasm]
-sha512 = "05da1ad576887b6e34aed82b6250be5924c16b451b81ddbbc004c134bff57d257c1d2582d6022f258e3a1158af4801c984505dc9bd9bd24fa56179b65bebbea0"
+sha512 = "33dec1b1b1b4dd2e4bc379bd1b0edba49b6b4d1a5025007ea42a7640550a7b7e1934658f6fee941ace26b4dc369f80c3c3c470a78c98af85ad73ba9dcf1682df"
 toolchain = "1.99.1 58cf8f9c35b355199727627d07ae34a4e2846d67"

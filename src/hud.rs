@@ -24,8 +24,8 @@ use std::sync::{LazyLock, Mutex};
 use mod_api::{
     ClientMiningPrediction,
     ClientHost, ComponentId, Compound, CrosshairTarget, DrawContext, GuiRenderPostEvent, Host,
-    IPayloadContext, Identifier, ItemKey, ItemResource, ItemStack, ItemTooltipEvent, PlayerRef,
-    ScreenRenderPostEvent, ServerHost, Tag, Text, ToClient, ToServer,
+    IPayloadContext, Identifier, ItemKey, ItemResource, ItemStack, ItemTooltipEvent, LevelRef,
+    PlayerRef, ScreenRenderPostEvent, ServerHost, Tag, Text, ToClient, ToServer,
 };
 
 /// The client->server channel carrying one target question.
@@ -795,6 +795,15 @@ fn answer(host: &mut dyn ServerHost, player: PlayerRef, ask: &str) -> String {
         push_item_lines(host, slots, &mut reply);
             return reply;
         }
+        // 0.7.0（参考 Jade 的附魔之力 provider）：附魔台看一圈书架。
+        // 原版规则就三条：距离 2 的那一圈、上下两层、书架和附魔台中间那格是空气，最多 15。
+        let enchanting = level
+            .block_state(host, [x, y, z])
+            .map(|state| state.block().id(host) == "minecraft:enchanting_table")
+            .unwrap_or(false);
+        if enchanting {
+            reply.push_str(&format!("D 附魔之力: {}\n", enchant_power(host, level, [x, y, z])));
+        }
         let Some(be) = host.block_entity_identity(level, [x, y, z]) else {
             return reply;
         };
@@ -918,6 +927,10 @@ fn container_lines(data: &Compound, reply: &mut String) {
     } else if burn > 0 {
         reply.push_str("S 燃料燃烧中\n");
     }
+    // 0.7.0（参考 Jade 的熔炉 provider）：这块燃料还能烧多久，按剩余刻数换算成秒。
+    if burn > 0 {
+        reply.push_str(&format!("D 燃料剩余: {} 秒\n", (burn + 19) / 20));
+    }
     // 0.6.0（参考 Jade）：酿造台、蜂巢、刷怪笼、唱片机等方块实体补充信息。
     let brew = number(field(data, "BrewTime"));
     if brew > 0 {
@@ -969,6 +982,46 @@ fn push_item_lines(
     }
 }
 
+/// 原版 `EnchantingTableBlock.getEnchantmentPower` 的书架计数：距离 2 的那一圈、
+/// 上下两层，书架与附魔台之间那格必须是空气，结果按 15 封顶。
+fn enchant_power(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> i32 {
+    let is_air = |host: &mut dyn ServerHost, at: [i32; 3]| {
+        level
+            .block_state(host, at)
+            .map(|state| {
+                let id = state.block().id(host);
+                id == "minecraft:air" || id == "minecraft:cave_air" || id == "minecraft:void_air"
+            })
+            .unwrap_or(false)
+    };
+    let mut power = 0;
+    for dx in -2i32..=2 {
+        for dz in -2i32..=2 {
+            if dx.abs() != 2 && dz.abs() != 2 {
+                continue;
+            }
+            for dy in 0..=1 {
+                let shelf = [pos[0] + dx, pos[1] + dy, pos[2] + dz];
+                let is_shelf = level
+                    .block_state(host, shelf)
+                    .map(|state| {
+                        let id = state.block().id(host);
+                        id == "minecraft:bookshelf" || id == "minecraft:chiseled_bookshelf"
+                    })
+                    .unwrap_or(false);
+                if !is_shelf {
+                    continue;
+                }
+                let between = [pos[0] + dx / 2, pos[1] + dy, pos[2] + dz / 2];
+                if is_air(host, between) {
+                    power += 1;
+                }
+            }
+        }
+    }
+    power.min(15)
+}
+
 /// The mod a registry id comes from: `minecraft` is the base game, the rest
 /// are the usual suspects by their namespace.
 fn source_name(id: &str) -> String {
@@ -981,8 +1034,25 @@ fn source_name(id: &str) -> String {
         "create" => "机械动力".to_owned(),
         "farmersdelight" => "农夫乐事".to_owned(),
         "supplementaries" => "附属物".to_owned(),
-        "waystones" => "传送石".to_owned(),
+        "waystones" | "waystone" => "传送石碑".to_owned(),
         "biomesoplenty" => "超多生物群系".to_owned(),
+        // 这几位是咱自己这一套移植模组，面板上不该只写英文命名空间。
+        "equivalent" => "等价交换".to_owned(),
+        "avaritia" => "无尽贪婪".to_owned(),
+        "mite" => "贝爷生存".to_owned(),
+        "enchanting_infuser" => "附魔灌注台".to_owned(),
+        "tconstruct" => "匠魂".to_owned(),
+        "touhou_little_maid" => "车万女仆".to_owned(),
+        "wither_storm" => "凋零风暴".to_owned(),
+        "corpse" => "尸体".to_owned(),
+        "chunk_dummy" => "区块假人".to_owned(),
+        "xminimap" => "小地图".to_owned(),
+        "bulk_take" => "一键拿取".to_owned(),
+        "refill" => "自动补货".to_owned(),
+        "keystrokesmod" => "按键显示".to_owned(),
+        "itemphysic" => "物品物理".to_owned(),
+        "blockoverlay" => "方块高亮".to_owned(),
+        "tweakeroo" => "Tweakeroo".to_owned(),
         other => other.to_owned(),
     }
 }
@@ -1222,6 +1292,8 @@ pub fn draw(host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>) {
     // 作物进度 0..1：服务端给的 `P age max`，画成面板下的一条细条。
     let mut progress: Option<f32> = None;
     let mut block_pos: Option<[i32; 3]> = None;
+    // 参考 Jade 的 core 插件：准星到目标的距离，底部单独一行。
+    let mut distance: Option<f32> = None;
     match &target {
         CrosshairTarget::Block { pos, state, .. } => {
             block_pos = Some([pos.x, pos.y, pos.z]);
@@ -1252,6 +1324,27 @@ pub fn draw(host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>) {
             // The source goes last: the panel reads name, tool, then where it
             // comes from, as a look-up card does.
             source = Some(source_name(&id));
+            // 参考 Jade 的 vanilla 插件：红石线、中继器、比较器、音符盒、蜂箱、
+            // 堆肥桶、炼药锅这些方块的信息都在方块状态里，客户端自己就能读，
+            // 不必绕服务端；「方块状态」「注册名称」是 Jade 调试插件那两项，默认关。
+            let details = host.setting_bool("blockdetails").unwrap_or(true);
+            let states = host.setting_bool("blockstates").unwrap_or(false);
+            let registry = host.setting_bool("registryname").unwrap_or(false);
+            for extra in crate::inspect::lines(host, *state, details, states, registry) {
+                lines.push((extra, 0xFF9F_D8FF));
+            }
+            // 距离：从眼睛到方块中心的直线距离，和 Jade 一样按格算。
+            distance = host.camera().map(|camera| {
+                let eye = [
+                    camera.position[0],
+                    camera.position[1] + f64::from(camera.eye_height),
+                    camera.position[2],
+                ];
+                let dx = eye[0] - (f64::from(pos.x) + 0.5);
+                let dy = eye[1] - (f64::from(pos.y) + 0.5);
+                let dz = eye[2] - (f64::from(pos.z) + 0.5);
+                (dx * dx + dy * dy + dz * dz).sqrt() as f32
+            });
         }
         CrosshairTarget::Entity { entity, .. } => {
             let name = entity
@@ -1261,6 +1354,18 @@ pub fn draw(host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>) {
             lines.push((name, 0xFFFF_FFFF));
             if let Some(kind) = entity.kind(host) {
                 source = Some(source_name(&kind.id(host)));
+            }
+            // 距离：眼睛到实体身位中心的直线距离。
+            if let (Some(camera), Some(at)) = (host.camera(), entity.position(host)) {
+                let eye = [
+                    camera.position[0],
+                    camera.position[1] + f64::from(camera.eye_height),
+                    camera.position[2],
+                ];
+                let dx = eye[0] - at[0];
+                let dy = eye[1] - (at[1] + 0.5);
+                let dz = eye[2] - at[2];
+                distance = Some((dx * dx + dy * dy + dz * dz).sqrt() as f32);
             }
             if let Some(living) = host.living(*entity) {
                 if let (Some(health), Some(max)) = (living.health(host), living.max_health(host)) {
@@ -1409,6 +1514,15 @@ pub fn draw(host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>) {
     if let Some(source) = &source {
         widest = widest.max(event.batch.text_width(source));
     }
+    // 距离：Jade 把它排在面板底下，紧挨来源那一行。
+    let distance_text: Option<String> = if host.setting_bool("distance").unwrap_or(true) {
+        distance.map(|meters| format!("距离 {meters:.1} 米"))
+    } else {
+        None
+    };
+    if let Some(text) = &distance_text {
+        widest = widest.max(event.batch.text_width(text));
+    }
     // 血量条：一行 10 颗心 = 20 点。max 超过 20 就往上再叠一行，
     // 每行往上错开 HEART_ROW_STEP（半颗心高），一摞半叠加的心。
     // 每颗心固定 2 点，所以第 n 行就是第 20n..20n+20 点那段血。
@@ -1445,6 +1559,7 @@ pub fn draw(host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>) {
         .max(grid_width)
         + icon_w;
     let source_h = if source.is_some() { LINE_H } else { 0.0 };
+    let distance_h = if distance_text.is_some() { LINE_H } else { 0.0 };
     let mine_progress: Option<f32> = match block_pos {
         Some(pos) => {
             let m = lock(&MINING);
@@ -1455,7 +1570,7 @@ pub fn draw(host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>) {
         }
         None => None,
     };
-    let mut height = lines.len().max(1) as f32 * LINE_H + source_h;
+    let mut height = lines.len().max(1) as f32 * LINE_H + source_h + distance_h;
     if armor_icons > 0 {
         height += 10.0;
     }
@@ -1520,6 +1635,11 @@ pub fn draw(host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>) {
             }
         }
         cursor += 10.0;
+    }
+    // 距离（参考 Jade）：排在来源上方，独立一行，颜色和方块详情一致。
+    if let Some(text) = &distance_text {
+        event.batch.text(text, [x, cursor], 0xFF9F_D8FF, true);
+        cursor += LINE_H;
     }
     // 来源（Minecraft/模组名）放到血量下方，和血量交换位置。
     if let Some(source) = &source {
