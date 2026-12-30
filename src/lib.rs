@@ -18,6 +18,7 @@ mod healthbar;
 mod hud;
 mod inspect;
 mod mobbar;
+mod panel_layout;
 
 use mod_api::{
     ClientChatReceivedEvent, ClientHost, ClientMiningPredictEvent, ClientTickPostEvent, Flow, GuiDraw, GuiRenderPostEvent,
@@ -114,6 +115,7 @@ impl Hooks for Overlay {
 
     /// 每个客户端 tick：维持三条请求的节奏。
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
+        panel_layout::tick(host);
         durability::tick(host);
         enchant_notice::tick(host);
         hud::pump(host);
@@ -145,6 +147,7 @@ impl Hooks for Overlay {
     /// 界面之外的叠加：护甲耐久、血条、目标面板。
     fn gui_render_post(&self, host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>) {
         if event.gui_hidden {
+            panel_layout::hide();
             return;
         }
         durability::draw(host, event);
@@ -164,6 +167,9 @@ impl Hooks for Overlay {
     }
 
     fn touch_input(&self, host: &mut dyn ClientHost, event: &mut TouchInputEvent) -> Flow {
+        if matches!(panel_layout::touch(host, event), Flow::Cancel) {
+            return Flow::Cancel;
+        }
         durability::touch(host, event)
     }
 
@@ -173,6 +179,9 @@ impl Hooks for Overlay {
         host: &mut dyn ClientHost,
         event: &mut MouseButtonPreEvent,
     ) -> Flow {
+        if matches!(panel_layout::mouse(host, event), Flow::Cancel) {
+            return Flow::Cancel;
+        }
         durability::mouse(host, event)
     }
 

@@ -2,7 +2,7 @@
 //!
 //! Helmet, chestplate, leggings and boots sit in four cells that default to
 //! the left of the hotbar at the hotbar's height. Each cell shows the item's
-//! real icon with a vanilla-style durability bar beneath it and the remaining
+//! real icon with the game's native durability decoration and the remaining
 //! durability as a percentage above it: green while the piece has most of its
 //! life, yellow as it wears down and red when it is nearly gone.
 //!
@@ -36,13 +36,9 @@ const HOTBAR_W: f32 = 182.0;
 const HOTBAR_H: f32 = 22.0;
 /// The percentage text sits this far above the icon's top edge.
 const TEXT_GAP: f32 = 9.0;
-/// The durability bar under the icon: inset and size.
-const BAR_INSET: f32 = 1.0;
-const BAR_H: f32 = 2.0;
-const BAR_Y: f32 = 14.0;
 /// Full draggable widget size: four cells wide, percentage row through bar.
 const ROW_W: f32 = CELL * ARMOUR_COUNT;
-const WIDGET_H: f32 = TEXT_GAP + BAR_Y + BAR_H;
+const WIDGET_H: f32 = TEXT_GAP + ICON;
 /// Keep the whole widget at least this far inside the GUI.
 const EDGE: f32 = 2.0;
 
@@ -372,16 +368,6 @@ pub fn draw(host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>) {
         let icon_x = cell_x + ((CELL - ICON) * 0.5).floor();
         // The real stack, so an enchanted piece keeps its glint in the row.
         event.batch.item_stack(&stack, [icon_x, icon_y], ICON);
-        // Vanilla-style durability bar: dark backing with the filled part in
-        // the same colour as the percentage.
-        let bar_x = icon_x + BAR_INSET;
-        let bar_w = ICON - BAR_INSET * 2.0;
-        let bar_y = icon_y + BAR_Y;
-        event.batch.fill([bar_x, bar_y, bar_w, BAR_H], 0xFF10_1010);
-        let filled = bar_w * (left as f32 / max as f32).clamp(0.0, 1.0);
-        if filled > 0.0 {
-            event.batch.fill([bar_x, bar_y, filled, BAR_H], colour);
-        }
         // 设置：0 = 百分比，1 = 剩余耐久数字。
         let use_number = host.setting_choice("durabilitystyle").unwrap_or(0) != 0;
         let mut label = if use_number { left.to_string() } else { format!("{percent}%") };
