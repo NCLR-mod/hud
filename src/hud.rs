@@ -1266,6 +1266,7 @@ fn pixel_heart(batch: &mut dyn DrawContext, x: f32, y: f32, fill: f32) {
 /// open takes the panel off: the world's answer can wait until the menu is
 /// gone.
 pub fn draw(host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>) {
+    crate::panel_layout::hide();
     if host.camera().is_none() {
         return;
     }
@@ -1512,7 +1513,6 @@ pub fn draw(host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>) {
     const LINE_H: f32 = 10.0;
     const CELL: f32 = 22.0;
     const MARGIN: f32 = 12.0;
-    let gui = event.batch.size();
     let icon_w = if icon.is_some() { 14.0 } else { 0.0 };
     let mut widest = 0.0f32;
     for (index, (text, _)) in lines.iter().enumerate() {
@@ -1582,27 +1582,25 @@ pub fn draw(host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>) {
     // 0.7.3：进度条已去掉（用户要求）。服务端 `P age max` 仍在发，解析结果先留着备用。
     let _ = progress;
 
-    // 面板固定在顶部居中；取整像素，字形才和原版工具提示一样清楚。
-    let x = (((gui[0] - (body + MARGIN * 2.0)) * 0.5).max(0.0) + MARGIN).floor();
-    let y = 6.0 + MARGIN;
-    let frame = [x - MARGIN, y - MARGIN, body + MARGIN * 2.0, height + MARGIN * 2.0];
-    event
-        .batch
-        .gui_nine_slice("gui/sprites/tooltip/background", frame, 0xFFFF_FFFF);
-    event
-        .batch
-        .gui_nine_slice("gui/sprites/tooltip/frame", frame, 0xFFFF_FFFF);
+    // All content uses panel-local coordinates so the entire frame scales.
+    let mut placed = crate::panel_layout::begin_draw(event.batch, [body + MARGIN * 2.0, height + MARGIN * 2.0]);
+    let batch: &mut dyn DrawContext = &mut placed;
+    let x = MARGIN;
+    let y = MARGIN;
+    let frame = [0.0, 0.0, body + MARGIN * 2.0, height + MARGIN * 2.0];
+    batch.gui_nine_slice("gui/sprites/tooltip/background", frame, 0xFFFF_FFFF);
+    batch.gui_nine_slice("gui/sprites/tooltip/frame", frame, 0xFFFF_FFFF);
     if let Some(item) = icon {
-        event.batch.item(item, [x, y], 12.0);
+        batch.item(item, [x, y], 12.0);
     }
     for (index, (text, color)) in lines.iter().enumerate() {
         let tx = x + icon_w;
         let ty = y + index as f32 * LINE_H;
-        event.batch.text(text, [tx, ty], *color, true);
+        batch.text(text, [tx, ty], *color, true);
         if tool_row == Some(index) {
             if let Some(item) = tool_icon {
-                let after = tx + event.batch.text_width(text);
-                event.batch.item(item, [after, ty - 2.0], 12.0);
+                let after = tx + batch.text_width(text);
+                batch.item(item, [after, ty - 2.0], 12.0);
             }
         }
     }
@@ -1610,9 +1608,9 @@ pub fn draw(host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>) {
     // Armor sits above the hearts, the order the player HUD uses. A pack without
     // the armor sprites falls back to the plain number on one line.
     if armor_icons > 0 {
-        if !draw_armor(event.batch, x, cursor, armor_points) {
+        if !draw_armor(batch, x, cursor, armor_points) {
             let label = format!("护甲 {}", armor_points.round() as i64);
-            event.batch.text(&label, [x, cursor], 0xFFCC_DDCC, true);
+            batch.text(&label, [x, cursor], 0xFFCC_DDCC, true);
         }
         cursor += 10.0;
     }
@@ -1624,41 +1622,41 @@ pub fn draw(host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>) {
                     // 最后不足 2 点（奇数点）就是半颗。
                     for i in 0..*count {
                         let fill = ((health - i as f32 * 2.0) / 2.0).clamp(0.0, 1.0);
-                        draw_heart(event.batch, x + i as f32 * 8.0, cursor, fill, flash);
+                        draw_heart(batch, x + i as f32 * 8.0, cursor, fill, flash);
                     }
                 }
             }
             HealthView::Number { hp, max } => {
                 // 当前值红/白闪（沿用心的提示），上限数字统一白色。
                 let hp_color = if flash { 0xFFFF_FFFF } else { 0xFFFF_6A4A };
-                event.batch.text(hp, [x, cursor], hp_color, true);
-                let slash_x = x + event.batch.text_width(hp);
-                event.batch.text("/", [slash_x, cursor], 0xFFFF_FFFF, true);
-                let max_x = slash_x + event.batch.text_width("/");
-                event.batch.text(max, [max_x, cursor], 0xFFFF_FFFF, true);
+                batch.text(hp, [x, cursor], hp_color, true);
+                let slash_x = x + batch.text_width(hp);
+                batch.text("/", [slash_x, cursor], 0xFFFF_FFFF, true);
+                let max_x = slash_x + batch.text_width("/");
+                batch.text(max, [max_x, cursor], 0xFFFF_FFFF, true);
             }
         }
         cursor += 10.0;
     }
     // 距离（参考 Jade）：排在来源上方，独立一行，颜色和方块详情一致。
     if let Some(text) = &distance_text {
-        event.batch.text(text, [x, cursor], 0xFF9F_D8FF, true);
+        batch.text(text, [x, cursor], 0xFF9F_D8FF, true);
         cursor += LINE_H;
     }
     // 来源（Minecraft/模组名）放到血量下方，和血量交换位置。
     if let Some(source) = &source {
-        event.batch.text(source, [x, cursor], 0xFF7F_7FFF, true);
+        batch.text(source, [x, cursor], 0xFF7F_7FFF, true);
         cursor += LINE_H;
     }
     for (index, stack) in items.iter().enumerate() {
         let gx = x + (index % 9) as f32 * CELL;
         let gy = cursor + (index / 9) as f32 * CELL;
-        event.batch.item_stack(stack, [gx, gy], 18.0);
+        batch.item_stack(stack, [gx, gy], 18.0);
         let count = stack.count();
         if count > 1 {
             let label = count.to_string();
-            let lx = (gx + 18.0 - event.batch.text_width(&label)).max(gx - 2.0);
-            event.batch.text(&label, [lx, gy + 10.0], 0xFFFF_FFFF, true);
+            let lx = (gx + 18.0 - batch.text_width(&label)).max(gx - 2.0);
+            batch.text(&label, [lx, gy + 10.0], 0xFFFF_FFFF, true);
         }
     }
 }
