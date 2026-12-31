@@ -107,8 +107,8 @@ impl Hooks for Overlay {
             ),
         );
         let _ = r.register_setting(
-            SettingSpec::choice("durabilitystyle", "护甲耐久显示", ["百分比", "数字"], 0).tooltip(
-                "快捷栏左侧护甲耐久文字：百分比显示剩余百分比，数字显示剩余耐久点数；用游戏自带的字体绘制（和背包里物品数量同一套字，带阴影）。",
+            SettingSpec::choice("durabilitystyle", "装备耐久显示", ["百分比", "数字"], 0).tooltip(
+                "快捷栏旁护甲和手持工具耐久文字：百分比显示剩余百分比，数字显示剩余耐久点数；用游戏自带的字体绘制（和背包里物品数量同一套字，带阴影）。",
             ),
         );
     }

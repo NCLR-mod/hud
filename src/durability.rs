@@ -1,4 +1,4 @@
-//! Worn armour, a draggable horizontal row: 0.5.18.
+//! Worn armour, a draggable horizontal row, plus current main-hand information.
 //!
 //! Helmet, chestplate, leggings and boots sit in four cells that default to
 //! the left of the hotbar at the hotbar's height. Each cell shows the item's
@@ -19,7 +19,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use mod_api::{
-    ClientHost, ConfigPath, EquipmentSlot, Flow, GuiRenderPostEvent, MouseButtonPreEvent,
+    ClientHost, ConfigPath, EquipmentSlot, Flow, GuiRenderPostEvent, ItemStack, MouseButtonPreEvent,
     TouchInputEvent,
 };
 
@@ -90,6 +90,123 @@ static GUI_SIZE: Mutex<[f32; 2]> = Mutex::new([0.0; 2]);
 static BOX: Mutex<[f32; 4]> = Mutex::new([0.0; 4]);
 /// Whether the widget was actually drawn this frame and can take input.
 static ARMED: AtomicBool = AtomicBool::new(false);
+
+/// The local player's held stack and inventory count. Do not depend on an
+/// optional server payload: even a vanilla server synchronizes these items.
+const HAND_REFRESH_MS: u64 = 150;
+struct HeldCount {
+    id: String,
+    slot: u32,
+    held: u32,
+    total: u32,
+    at: u64,
+}
+static HELD_COUNT: Mutex<Option<HeldCount>> = Mutex::new(None);
+
+fn refresh_held(host: &dyn ClientHost) {
+    let Some(player) = host.local_player() else {
+        *lock(&HELD_COUNT) = None;
+        return;
+    };
+    let stack = host.living(player.entity())
+        .and_then(|living| living.equipment(host, EquipmentSlot::MainHand));
+    let Some(stack) = stack.filter(|stack| stack.count() > 0) else {
+        *lock(&HELD_COUNT) = None;
+        return;
+    };
+    let id = stack.item().id(host);
+    let slot = player.selected_slot(host).map(|s| s as u32).unwrap_or(u32::MAX);
+    let held = stack.count();
+    let now = host.millis();
+    let fresh = lock(&HELD_COUNT).as_ref().is_some_and(|old|
+        old.id == id && old.slot == slot && old.held == held
+            && now.saturating_sub(old.at) < HAND_REFRESH_MS);
+    if fresh { return; }
+    // inventory() includes the selected stack. Count matching items once,
+    // not the held stack a second time. If the inventory is unavailable,
+    // show only the quantity that we actually know is in the hand.
+    let total = player.inventory(host).map(|items| {
+        items.iter().filter(|item| item.same_item(&stack))
+            .fold(0u32, |n, item| n.saturating_add(item.count()))
+    }).unwrap_or(held).max(held);
+    *lock(&HELD_COUNT) = Some(HeldCount { id, slot, held, total, at: now });
+}
+
+fn held_label(left: Option<(u32, u32)>, total: u32, numbers: bool) -> (String, u32) {
+    if let Some((damage, max)) = left.filter(|&(_, max)| max > 0) {
+        let left = max.saturating_sub(damage);
+        let percent = ((u64::from(left) * 100 + u64::from(max) / 2) / u64::from(max)) as u32;
+        let colour = if u64::from(left) * 100 > u64::from(max) * 50 {
+            PLENTY
+        } else if u64::from(left) * 100 > u64::from(max) * 20 {
+            WEARING
+        } else {
+            SPENT
+        };
+        let mut label = if numbers { left.to_string() } else { format!("{percent}%") };
+        if total > 1 { label.push_str(&format!(" ×{total}")); }
+        (label, colour)
+    } else {
+        (format!("×{total}"), 0xFFFF_FFFF)
+    }
+}
+
+/// Prefer the space to the right of the hotbar. On a narrow HUD, move the
+/// hand widget above the status bars at the right rather than clipping it.
+fn held_anchor(size: [f32; 2], width: f32) -> [f32; 2] {
+    let right = ((size[0] + HOTBAR_W) * 0.5).floor() + 8.0;
+    let fits = right + width + EDGE <= size[0];
+    let x = if fits { right } else { size[0] - width - EDGE };
+    let y = if fits { size[1] - HOTBAR_H + 3.0 - TEXT_GAP }
+        else { size[1] - 68.0 - WIDGET_H };
+    [x.clamp(EDGE, (size[0] - width - EDGE).max(EDGE)).floor(),
+     y.clamp(EDGE, (size[1] - WIDGET_H - EDGE).max(EDGE)).floor()]
+}
+
+fn draw_held(host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>,
+    size: [f32; 2], stack: &ItemStack, slot: u32) {
+    let held = stack.count();
+    if held == 0 { return; }
+    let id = stack.item().id(host);
+    let now = host.millis();
+    let total = lock(&HELD_COUNT).as_ref()
+        .filter(|old| old.id == id && old.slot == slot && old.held == held
+            && now.saturating_sub(old.at) <= 500)
+        .map_or(held, |old| old.total.max(held));
+    let durability = host.max_damage(stack.item()).filter(|&max| max > 0)
+        .map(|max| (stack.damage(), max));
+    let numbers = host.setting_choice("durabilitystyle").unwrap_or(0) != 0;
+    let (label, colour) = held_label(durability, total, numbers);
+    let text_width = event.batch.text_width(&label);
+    let width = (text_width + 4.0).max(CELL);
+    let [x, y] = held_anchor(size, width);
+    // Same native item renderer as the armour row: real stack, glint and
+    // game's durability decoration. No custom durability bar.
+    event.batch.item_stack(stack, [(x + (width - ICON) * 0.5).floor(), y + TEXT_GAP], ICON);
+    event.batch.text(&label, [(x + (width - text_width) * 0.5).floor(), y], colour, true);
+}
+
+#[test]
+fn held_labels_show_durability_or_inventory_total() {
+    assert_eq!(held_label(Some((50, 100)), 1, false), ("50%".into(), WEARING));
+    assert_eq!(held_label(Some((70, 100)), 1, true), ("30".into(), WEARING));
+    assert_eq!(held_label(Some((120, 100)), 1, true), ("0".into(), SPENT));
+    assert_eq!(held_label(Some((0, u32::MAX)), 1, false), ("100%".into(), PLENTY));
+    assert_eq!(held_label(None, 128, false), ("×128".into(), 0xFFFF_FFFF));
+    assert_eq!(held_label(Some((0, 0)), 1, false), ("×1".into(), 0xFFFF_FFFF));
+    assert_eq!(held_label(Some((0, 100)), 3, false).0, "100% ×3");
+}
+
+#[test]
+fn held_widget_stays_inside_typical_gui_sizes() {
+    for (w, h) in [(320.0, 180.0), (480.0, 270.0), (800.0, 450.0)] {
+        for width in [20.0, 48.0, 92.0] {
+            let [x, y] = held_anchor([w, h], width);
+            assert!(x >= EDGE && x + width <= w - EDGE);
+            assert!(y >= EDGE && y + WIDGET_H <= h - EDGE);
+        }
+    }
+}
 
 fn lock<T>(mutex: &'static Mutex<T>) -> std::sync::MutexGuard<'static, T> {
     mutex
@@ -237,8 +354,10 @@ fn save_anchor(host: &dyn ClientHost, pos: [f32; 2]) {
 pub fn tick(host: &mut dyn ClientHost) {
     if !host.playing() {
         *lock(&GRAB) = None;
+        *lock(&HELD_COUNT) = None;
         return;
     }
+    refresh_held(host);
     if !LOADED.swap(true, Ordering::Relaxed) {
         *lock(&ANCHOR) = load_anchor(host as &dyn ClientHost);
     }
@@ -380,6 +499,12 @@ pub fn draw(host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>) {
         let label_x = (cell_x + (CELL - label_w) * 0.5).floor();
         event.batch.text(&label, [label_x, text_y.floor()], colour, true);
         drawn = true;
+    }
+    // Main-hand display is independent of armour: it must draw even when
+    // all four armour slots are empty. Keep the saved armour anchor intact.
+    if let Some(stack) = living.equipment(host, EquipmentSlot::MainHand) {
+        let slot = player.selected_slot(host).map(|s| s as u32).unwrap_or(u32::MAX);
+        draw_held(host, event, size, &stack, slot);
     }
     if drawn {
         *lock(&BOX) = [anchor[0], anchor[1], ROW_W, WIDGET_H];
